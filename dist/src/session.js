@@ -1,4 +1,4 @@
-import { INITIAL_BALANCE, CHIP_VALUES, SIDES, BET_LIMITS, assertBetLimits, emptyBets, totalBet, validBets, prepareShoe, dealRound, settleBets, summarize } from './engine.js?v=7566f29a3747';
+import { INITIAL_BALANCE, CHIP_VALUES, SIDES, BET_LIMITS, assertBetLimits, emptyBets, totalBet, validBets, prepareShoe, dealRound, settleBets, summarize } from './engine.js?v=f2c7ac53031b';
 
 export const STORAGE_KEY = 'baccarat-table.session.v1';
 export function newSession() {

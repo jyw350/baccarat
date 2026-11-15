@@ -2482,6 +2482,11 @@ progress {
 }
 
 
+/* Table usability controls */
+.zone-wrapper{position:relative;min-width:0;display:flex}.zone-wrapper>.bet-zone{width:100%;height:100%}.area-tools{position:absolute;left:15%;right:15%;bottom:52px;display:flex;justify-content:center;align-items:center;gap:8px;font-size:11px;z-index:3}.area-tools[hidden]{display:none}.area-tools button{padding:5px 8px;border:1px solid #ffffff55;background:#173c32;color:#fff;border-radius:4px;cursor:pointer}.area-tools button:disabled{opacity:.4}#countdown{position:absolute;top:50px;left:25%;width:50%;height:7px;z-index:4;accent-color:#9ed987}#countdown.closing{accent-color:#ffb34d}#pause-button{padding:7px;background:#29493e;color:#fff;border:1px solid #849889;border-radius:5px;cursor:pointer}#pause-button:disabled{opacity:.45}#status-detail{font-size:clamp(10px,1vw,14px)}@media(max-width:600px){.area-tools{left:5%;right:5%;bottom:40px;gap:3px;font-size:9px}.area-tools button{padding:4px;font-size:9px}}
+
+.secondary-controls{display:flex;gap:6px;align-items:center}.secondary-controls>*{flex:1;min-width:0}.status-text,#status-text{font-size:clamp(17px,1.7vw,30px)}
+
 </style>
   <script>document.addEventListener('DOMContentLoaded', () => {
 'use strict';
@@ -2776,6 +2781,7 @@ let storage;
 try { storage = window.localStorage; } catch { storage = { getItem: () => null, setItem: () => { throw new Error('Storage unavailable'); } }; }
 const loaded = loadSession(storage);
 let session = loaded.session;
+let pauseRequested = false;
 let running = false, bettingDeadline = 0, bettingTimer, lifecycle = 0;
 let phase = 'idle', betSteps = [], activeRecord = null, resultTimer, toastTimer;
 let displayedBalance = session.balance, displayedProfit = session.totals.profit;
@@ -2889,10 +2895,23 @@ function renderControls() {
   $('#clear-button').disabled = !open || !stake;
   $('#double-button').disabled = !open || !stake || session.balance < stake || !validTableBets(doubledBets());
   $('#repeat-button').disabled = !open || !totalBet(session.lastBets) || session.balance + stake < totalBet(session.lastBets) || !validTableBets(session.lastBets);
+  $('#pause-button').disabled = !running;
+  $('#pause-button').textContent = pauseRequested ? '이번 판 종료 후 정지' : '일시정지';
+  for (const side of SIDES) {
+    const amount = session.bets[side], limit = BET_LIMITS[side];
+    let reason = '';
+    try { placeBet(session.balance, session.bets, side, session.selectedChip); } catch (error) { reason = error.message; }
+    $(`#limit-${side}`).textContent = `${money(amount)} / ${money(limit.max)}${reason ? " · 추가 불가" : ""}`;
+    $(`#limit-${side}`).title = reason || `최소 ${money(limit.min)} · 선택 칩 추가 가능`;
+    $(`#cancel-${side}`).disabled = !open || !amount;
+    $(`#tools-${side}`).hidden = !open;
+    $(`#bet-${side}`).title = reason;
+  }
+  $('#countdown').hidden = !open;
   $('#deal-button').disabled = running;
-  $('#deal-button').firstElementChild.textContent = phase === 'dealing' ? '카드 배분 중' : phase === 'result' ? '다음 판 준비 중' : running ? '자동 진행 중' : '게임 시작';
+  $('#deal-button').firstElementChild.textContent = !running ? '게임 시작' : phase === 'dealing' ? '카드 배분 중' : phase === 'result' ? '다음 판 준비 중' : running ? '자동 진행 중' : '게임 시작';
   $('#settings-button').disabled = false;
-  for (const id of ['simulation-button', 'history-button', 'stats-button']) $(`#${id}`).disabled = id === 'simulation-button' ? running : !['idle', 'betting'].includes(phase);
+  for (const id of ['simulation-button', 'history-button', 'stats-button']) $(`#${id}`).disabled = id === 'simulation-button' ? running : phase === 'dealing';
 }
 
 function renderAll() { renderWallet(); renderControls(); renderWagers(); renderRoads(); }
@@ -2943,17 +2962,20 @@ function bettingOpen() {
 function tickBetting() {
   if (!running || phase !== 'betting') return;
   const seconds = Math.max(0, Math.ceil((bettingDeadline - Date.now()) / 1000));
+  $('#countdown').value = seconds;
+  $('#countdown').classList.toggle('closing', seconds <= 3);
   setStatus(`배팅하십시오 · ${seconds}초`);
   $('#deal-button').firstElementChild.textContent = `자동 진행 · ${seconds}초`;
   if (!seconds) { clearInterval(bettingTimer); void startRound(); }
 }
 function startAutomatic() {
-  if (running || phase !== 'idle') return;
+  if (running || !['idle', 'result'].includes(phase)) return;
+  pauseRequested = false;
   running = true;
   nextRound();
 }
 function stopAutomatic() {
-  running = false; lifecycle++;
+  running = false; pauseRequested = false; lifecycle++;
   clearInterval(bettingTimer); clearTimeout(resultTimer);
   phase = 'idle'; activeRecord = null;
   clearTableCards(); setStatus('게임 시작을 눌러주세요'); renderAll();
@@ -2977,8 +2999,10 @@ async function startRound() {
   clearTableCards();
   displayedBalance = session.balance; displayedProfit = session.totals.profit;
   phase = 'dealing';
+  const previousShoe = session.shoeNumber;
   try { activeRecord = playRound(session, new Date().toISOString(), true); }
   catch (error) { stopAutomatic(); toast(error.message); return; }
+  if (session.shoeNumber !== previousShoe) toast('새 슈 시작 · 잔액과 누적 손익은 유지됩니다.');
   betSteps = []; persist();
   setStatus('배팅 마감', '카드를 배분하고 있습니다'); renderWallet(); renderControls(); renderWagers();
   const speed = motionReduced.matches ? 370 : session.settings.fast ? 460 : 770;
@@ -2995,10 +3019,12 @@ async function startRound() {
   }
   phase = 'result';
   const resultText = activeRecord.winner === 'tie' ? '타이' : `${names[activeRecord.winner]} 승리`;
-  setStatus(resultText, `${activeRecord.playerTotal} : ${activeRecord.bankerTotal}`);
+  const explanation = activeRecord.winner === 'tie' ? ' · P/B 원금 반환' : activeRecord.winner === 'banker' && activeRecord.bankerTotal === 6 ? ' · 6점 절반 지급' : '';
+  setStatus(resultText, `${activeRecord.playerTotal} : ${activeRecord.bankerTotal} · 배팅 ${money(activeRecord.stake)} → 반환 ${money(activeRecord.returned)} · 이번 판 ${signedMoney(activeRecord.profit)}${explanation}`);
   $(`#bet-${activeRecord.winner}`).classList.add('winning');
   if (activeRecord.winner === 'tie') $('#tie-emblem').textContent = 'TIE';
   renderAll(); playSound('result');
+  if (pauseRequested) { running = false; pauseRequested = false; renderControls(); return; }
   resultTimer = setTimeout(nextRound, session.settings.fast ? 1800 : 4500);
 }
 
@@ -3016,6 +3042,7 @@ function downloadFile(filename, content, type) {
 }
 
 function showHistory(limit = 100) {
+  if (running) stopAutomatic();
   const records = [...session.history].reverse().slice(0, limit);
   openPanel('게임 기록', `<div class="dialog-toolbar"><span>전체 ${session.roundNumber.toLocaleString()}판 · 최근 ${records.length}판 표시</span><button class="secondary-button" id="export-history" ${!records.length ? 'disabled' : ''}>CSV 내보내기 ↓</button></div>${records.length ? `<div class="table-wrap"><table><thead><tr><th>회차</th><th>시간</th><th>결과</th><th>P : B</th><th>배팅</th><th>손익</th></tr></thead><tbody>${records.map((r) => `<tr><td>#${r.id}</td><td>${new Date(r.time).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })}</td><td><span class="result-pill ${r.winner}">${names[r.winner]}</span></td><td>${r.playerTotal} : ${r.bankerTotal}</td><td>${money(r.stake)}</td><td class="${r.profit > 0 ? 'positive' : r.profit < 0 ? 'negative' : ''}">${signedMoney(r.profit)}</td></tr>`).join('')}</tbody></table></div>${session.history.length > limit ? '<button class="secondary-button" id="more-history" style="margin-top:16px">기록 더 보기</button>' : ''}` : '<div class="empty-state"><strong>아직 게임 기록이 없습니다</strong>칩을 선택하고 첫 게임을 시작해보세요.</div>'}<p class="note">최근 2,000판의 상세 기록을 이 브라우저에 보관합니다. 누적 통계는 모든 판을 포함합니다. CSV에는 보관 중인 모든 상세 기록이 포함됩니다.</p>`);
   $('#export-history').onclick = () => {
@@ -3032,6 +3059,7 @@ function statsMarkup(totals) {
 }
 
 function showStats() {
+  if (running) stopAutomatic();
   openPanel('누적 통계', `${statsMarkup(session.totals)}<p class="note">현재 세션 전체 게임의 통계입니다. 상단 기록판은 현재 슈의 결과만 표시합니다. 페어는 승패와 별도로 집계됩니다. 별도 시뮬레이션 결과는 포함하지 않습니다.</p>`);
 }
 
@@ -3105,7 +3133,7 @@ function showSettings() {
   $('#setting-sound').onchange = (event) => { session.settings.sound = event.target.checked; persist(); playSound(); };
   $('#new-shoe').onclick = () => {
     session.balance += totalBet(session.bets); session.bets = emptyBets(); betSteps = [];
-    session.shoe = prepareShoe(); session.shoeNumber++; persist(); renderAll(); toast('새 8덱 슈를 시작했습니다.');
+    session.shoe = prepareShoe(); session.shoeNumber++; persist(); renderAll(); toast('새 슈 시작 · 잔액과 누적 손익은 유지됩니다.');
   };
   $('#top-up').onclick = () => {
     if (session.balance > Number.MAX_SAFE_INTEGER - 2000000) { toast('최대 가상 잔액에 도달했습니다.'); return; }
@@ -3142,6 +3170,13 @@ $('#double-button').onclick = () => {
 $('#repeat-button').onclick = () => {
   if (totalBet(session.lastBets)) updateBets(session.lastBets);
 };
+$('#pause-button').onclick = () => {
+  if (!running) return;
+  if (phase === 'dealing') { pauseRequested = true; renderControls(); }
+  else if (phase === 'result') { clearTimeout(resultTimer); running = false; renderControls(); }
+  else stopAutomatic();
+};
+for (const side of SIDES) $('#cancel-' + side).onclick = () => updateBets({ ...session.bets, [side]: 0 });
 $('#deal-button').onclick = startAutomatic;
 $('#history-button').onclick = () => showHistory();
 $('#stats-button').onclick = showStats;
@@ -3195,6 +3230,7 @@ if (loaded.warning) toast(loaded.warning);
       <div class="header-meta"><span class="virtual-tag">VIRTUAL PLAY</span><span class="table-id">TABLE <b>01</b></span><button class="icon-button" id="help-button" aria-label="게임 안내">?</button></div>
     </header>
 
+    <progress id="countdown" max="15" value="15" aria-label="남은 배팅 시간" hidden></progress>
     <section class="scoreboard" aria-label="현재 슈 결과 기록판">
       <aside class="score-totals">
         <div class="score-heading"><span>슈 기록</span><span id="shoe-label">SHOE 001</span></div>
@@ -3222,20 +3258,20 @@ if (loaded.warning) toast(loaded.warning);
       <div class="table-center">
         <div class="pair-row"><button class="pair-zone player-pair" disabled><span>플레이어 페어</span><small>11대1 · 배팅 미지원</small></button><div class="table-ornament" aria-hidden="true">― ⟡ ―</div><button class="pair-zone banker-pair" disabled><span>뱅커 페어</span><small>11대1 · 배팅 미지원</small></button></div>
         <div class="betting-zones">
-          <button class="bet-zone player-zone" id="bet-player" data-side="player" aria-label="플레이어에 선택한 칩 배팅">
+          <div class="zone-wrapper"><button class="bet-zone player-zone" id="bet-player" data-side="player" aria-label="플레이어에 선택한 칩 배팅">
             <span class="zone-surface"></span><span class="zone-heading"><span class="zone-en">PLAYER</span><strong>플레이어</strong></span>
             <span class="hand" id="hand-player" aria-label="플레이어 카드"></span><span class="hand-score" id="score-player"></span>
             <span class="wager" id="wager-player"></span><span class="payout">1대1 지급</span><span class="winner-tag">WINNER</span>
-          </button>
-          <button class="bet-zone tie-zone" id="bet-tie" data-side="tie" aria-label="타이에 선택한 칩 배팅">
+          </button><div class="area-tools" id="tools-player" hidden><span id="limit-player"></span><button id="cancel-player" type="button">영역 취소</button></div></div>
+          <div class="zone-wrapper"><button class="bet-zone tie-zone" id="bet-tie" data-side="tie" aria-label="타이에 선택한 칩 배팅">
             <span class="zone-surface"></span><span class="zone-heading"><span class="zone-en">TIE</span><strong>타이</strong></span>
             <span class="tie-emblem" id="tie-emblem" aria-hidden="true">8 : 1</span><span class="wager" id="wager-tie"></span><span class="payout">8대1 지급</span><span class="winner-tag">TIE</span>
-          </button>
-          <button class="bet-zone banker-zone" id="bet-banker" data-side="banker" aria-label="뱅커에 선택한 칩 배팅">
+          </button><div class="area-tools" id="tools-tie" hidden><span id="limit-tie"></span><button id="cancel-tie" type="button">영역 취소</button></div></div>
+          <div class="zone-wrapper"><button class="bet-zone banker-zone" id="bet-banker" data-side="banker" aria-label="뱅커에 선택한 칩 배팅">
             <span class="zone-surface"></span><span class="zone-heading"><span class="zone-en">BANKER</span><strong>뱅커</strong></span>
             <span class="hand" id="hand-banker" aria-label="뱅커 카드"></span><span class="hand-score" id="score-banker"></span>
             <span class="wager" id="wager-banker"></span><span class="payout">1대1 지급<br><small>6점 승리 시 1대0.5</small></span><span class="winner-tag">WINNER</span>
-          </button>
+          </button><div class="area-tools" id="tools-banker" hidden><span id="limit-banker"></span><button id="cancel-banker" type="button">영역 취소</button></div></div>
         </div>
       </div>
       <div class="table-footnote"><span>가상 칩 전용 · 현금 가치 없음</span><span id="deck-info">8 DECKS · STANDARD BACCARAT</span><span>P·B ₩5,000~100,000 / T ₩1,000~10,000</span></div>
@@ -3249,7 +3285,7 @@ if (loaded.warning) toast(loaded.warning);
         <button class="casino-chip chip-10000" data-chip="10000" aria-label="10,000원 칩 선택" aria-pressed="false"><span class="chip-face"><small>VIRTUAL CHIP</small><strong>₩10,000</strong><span>♠</span></span></button>
         <button class="casino-chip chip-100000" data-chip="100000" aria-label="100,000원 칩 선택" aria-pressed="false"><span class="chip-face"><small>VIRTUAL CHIP</small><strong>₩100,000</strong><span>♠</span></span></button>
       </div></div>
-      <div class="play-controls"><div class="bet-tools"><button id="undo-button" title="마지막 배팅 취소"><span aria-hidden="true">↶</span> 되돌리기</button><button id="clear-button">배팅 취소</button><button id="double-button">×2</button></div><button class="deal-button" id="deal-button"><span>게임 시작</span><span aria-hidden="true">→</span></button><button class="repeat-button" id="repeat-button"><span aria-hidden="true">↻</span> 이전 배팅 반복</button></div>
+      <div class="play-controls"><div class="bet-tools"><button id="undo-button" title="마지막 배팅 취소"><span aria-hidden="true">↶</span> 되돌리기</button><button id="clear-button">배팅 취소</button><button id="double-button">×2</button></div><button class="deal-button" id="deal-button"><span>게임 시작</span><span aria-hidden="true">→</span></button><div class="secondary-controls"><button id="pause-button" disabled>일시정지</button><button class="repeat-button" id="repeat-button"><span aria-hidden="true">↻</span> 이전 배팅 반복</button></div></div>
       <nav class="utility-bar" aria-label="테이블 도구"><div class="utility-left"><span class="connection-dot"></span><span id="save-indicator">이 기기에 자동 저장</span><span class="utility-separator">/</span><span id="round-label">ROUND 000</span></div><div class="utility-actions"><button id="history-button"><span aria-hidden="true">▤</span> 게임 기록</button><button id="stats-button"><span aria-hidden="true">▥</span> 통계</button><button id="simulation-button"><span aria-hidden="true">▷</span> 시뮬레이션</button><button id="settings-button"><span aria-hidden="true">⚙</span> 설정</button><button id="fullscreen-button" aria-label="전체 화면" title="전체 화면">⛶</button></div></nav>
     </footer>
   </main>

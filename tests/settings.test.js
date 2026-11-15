@@ -106,6 +106,25 @@ test('wallet shows cumulative profit, excludes top-ups and pending wagers, and r
   assert.equal(ui.element('#last-profit').textContent, '₩0');
 });
 
+test('pause during dealing finishes exactly one round, preserves result and can restart', async () => {
+  const ui = table(); ui.click('#deal-button'); await ui.advance(16000);
+  ui.click('#pause-button'); assert.equal(ui.read('pauseRequested'), true);
+  await ui.advance(60000);
+  assert.equal(ui.read('session.history.length'), 1); assert.equal(ui.read('running'), false);
+  assert.equal(ui.read('phase'), 'result');
+  assert.ok(ui.element('#status-detail').textContent.includes('반환'));
+  ui.click('#deal-button'); assert.equal(ui.read('phase'), 'betting');
+});
+
+test('area cancellation preserves other bets and can be undone; statistics pause countdown', async () => {
+  const ui = table(); ui.click('#deal-button'); ui.read("addBet('player'); addBet('tie')");
+  ui.click('#cancel-player');
+  assert.equal(ui.read('session.bets.player'), 0); assert.equal(ui.read('session.bets.tie'), 5000);
+  ui.click('#undo-button'); assert.equal(ui.read('session.bets.player'), 5000);
+  ui.click('#stats-button'); await ui.advance(60000);
+  assert.equal(ui.element('#panel-dialog').open, true); assert.equal(ui.read('session.history.length'), 0);
+});
+
 test('UI wager actions enforce limits for clicks, double, repeat and undo', () => {
   const ui = table(); ui.click('#deal-button');
   ui.read("selectChip(1000); addBet('player')");
