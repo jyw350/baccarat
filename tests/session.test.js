@@ -109,13 +109,12 @@ test('legacy pending wagers outside new limits are refunded without rewriting hi
   assert.equal(loadSession(storage).warning, null);
 });
 
-test('a tied round returns both main wagers and leaves accumulated profit unchanged', () => {
+for (const side of ['player', 'banker']) test(`a tied round refunds ${side} and leaves accumulated profit unchanged`, () => {
   const s = newSession(); s.totals.profit = 300000;
   s.shoe = [...Array.from({ length: 20 }, () => ({ rank: 10, suit: 'clubs' })), ...[4,4,4,4].map(rank => ({rank,suit:'spades'}))];
-  Object.assign(s, placeBet(s.balance, s.bets, 'player', 10000));
-  Object.assign(s, placeBet(s.balance, s.bets, 'banker', 5000));
+  Object.assign(s, placeBet(s.balance, s.bets, side, 10000));
   const record = playRound(s);
-  assert.equal(record.winner, 'tie'); assert.equal(record.returned, 15000);
+  assert.equal(record.winner, 'tie'); assert.equal(record.returned, 10000);
   assert.equal(s.balance, 1000000); assert.equal(s.totals.profit, 300000);
 });
 
@@ -124,4 +123,16 @@ test('invalid pending wagers are rejected before dealing or changing the shoe', 
   const before = JSON.stringify(s);
   assert.throws(() => playRound(s, undefined, true));
   assert.equal(JSON.stringify(s), before);
+});
+
+test('legacy simultaneous pending main wagers are refunded once while tie and history survive',()=>{
+ const s=newSession(), storage=memory(); playRound(s,undefined,true);
+ s.bets={player:5000,banker:10000,tie:1000}; s.balance-=16000;
+ const history=JSON.stringify(s.history); saveSession(storage,s);
+ const loaded=loadSession(storage); assert.ok(loaded.warning);
+ assert.equal(loaded.session.balance,999000); assert.deepEqual(loaded.session.bets,{player:0,banker:0,tie:1000});
+ assert.equal(JSON.stringify(loaded.session.history),history);
+ saveSession(storage,loaded.session); assert.equal(loadSession(storage).session.balance,999000);
+ s.bets={player:5000,banker:5000,tie:0}; const before=JSON.stringify(s);
+ assert.throws(()=>playRound(s)); assert.equal(JSON.stringify(s),before);
 });

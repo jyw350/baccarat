@@ -79,7 +79,11 @@ export function validBets(bets) {
 
 // Stored historical wagers may predate these limits; validate new wagers separately.
 export function validTableBets(bets) {
-  return validBets(bets) && SIDES.every(side => bets[side] === 0 || (bets[side] >= BET_LIMITS[side].min && bets[side] <= BET_LIMITS[side].max));
+  return validBets(bets) && !(bets.player && bets.banker) && SIDES.every(side => bets[side] === 0 || (bets[side] >= BET_LIMITS[side].min && bets[side] <= BET_LIMITS[side].max));
+}
+
+export function assertSingleMainBet(bets) {
+  if (bets.player && bets.banker) throw new Error('플레이어·뱅커는 한쪽만 배팅할 수 있습니다. 기존 배팅을 먼저 취소해주세요.');
 }
 
 export function assertBetLimits(bets) {
@@ -96,6 +100,7 @@ export function assertBetLimits(bets) {
 export function replaceBets(balance, bets, nextBets) {
   if (!Number.isSafeInteger(balance) || balance < 0 || !validBets(bets)) throw new Error('Invalid bet');
   assertBetLimits(nextBets);
+  assertSingleMainBet(nextBets);
   const available = balance + totalBet(bets), stake = totalBet(nextBets);
   if (available < stake) throw new Error('가상 잔액이 부족합니다.');
   return { balance: available - stake, bets: { ...nextBets } };

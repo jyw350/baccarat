@@ -1,4 +1,4 @@
-import { INITIAL_BALANCE, CHIP_VALUES, SIDES, BET_LIMITS, assertBetLimits, emptyBets, totalBet, validBets, prepareShoe, dealRound, settleBets, summarize } from './engine.js';
+import { INITIAL_BALANCE, CHIP_VALUES, SIDES, BET_LIMITS, assertBetLimits, assertSingleMainBet, emptyBets, totalBet, validBets, prepareShoe, dealRound, settleBets, summarize } from './engine.js';
 
 export const STORAGE_KEY = 'baccarat-table.session.v1';
 export function newSession() {
@@ -39,7 +39,11 @@ export function loadSession(storage) {
         parsed.balance += amount; parsed.bets[side] = 0; refunded = true;
       }
     }
-    return { session: parsed, warning: refunded ? '새 배팅 한도에 맞지 않는 미정산 배팅을 잔액으로 반환했습니다. 기존 기록과 통계는 유지됩니다.' : null };
+    if (parsed.bets.player && parsed.bets.banker) {
+      parsed.balance += parsed.bets.player + parsed.bets.banker;
+      parsed.bets.player = parsed.bets.banker = 0; refunded = true;
+    }
+    return { session: parsed, warning: refunded ? '새 배팅 규칙에 맞지 않는 미정산 배팅을 잔액으로 반환했습니다. 기존 기록과 통계는 유지됩니다.' : null };
   } catch {
     return { session: newSession(), warning: '저장된 기록을 불러오지 못해 새 세션을 시작했습니다.' };
   }
@@ -53,6 +57,7 @@ export function saveSession(storage, session) {
 // Complete settlement once, before visual animation starts. Reloading cannot pay twice.
 export function playRound(session, now = new Date().toISOString(), allowEmpty = false) {
   assertBetLimits(session.bets);
+  assertSingleMainBet(session.bets);
   if (!allowEmpty && !totalBet(session.bets)) throw new Error('먼저 배팅할 영역을 선택해주세요.');
   if (session.shoe.length <= 14) {
     session.shoe = prepareShoe(); session.shoeNumber++;

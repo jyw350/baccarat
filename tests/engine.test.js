@@ -97,7 +97,7 @@ test('per-area minimum and maximum apply to totals, including small chip increme
   const tie = placeBet(1000000, emptyBets(), 'tie', 10000);
   assert.throws(() => placeBet(tie.balance, tie.bets, 'tie', 1000));
   assert.equal(placeBet(1000, emptyBets(), 'tie', 1000).balance, 0);
-  assert.equal(validTableBets({ player: 100000, tie: 10000, banker: 100000 }), true);
+  assert.equal(validTableBets({ player: 100000, tie: 10000, banker: 100000 }), false);
 });
 
 test('bulk wager replacement cannot bypass limits or reserve money on rejection', () => {

@@ -165,3 +165,13 @@ test('independent simulation enforces limits and passes the banker final score t
   assert.equal(ui.read('session.balance'), 1000000);
   assert.equal(ui.read('session.history.length'), 0);
 });
+
+for (const [first, other] of [['player','banker'],['banker','player']]) test('exclusive main wager: '+first, () => {
+ const ui=table(); ui.click('#deal-button'); ui.read("selectChip(5000); addBet('"+first+"'); addBet('"+other+"'); addBet('tie')");
+ assert.equal(ui.read('session.bets.'+first),5000); assert.equal(ui.read('session.bets.'+other),0);
+ assert.equal(ui.read('session.balance'),990000);
+ ui.click('#cancel-'+first); ui.read("addBet('"+other+"')"); assert.equal(ui.read('session.bets.'+other),5000);
+ ui.read('session.lastBets={player:5000,banker:5000,tie:0};renderControls()');
+ assert.equal(ui.element('#repeat-button').disabled,true); ui.element('#repeat-button').onclick();
+ assert.equal(ui.read('session.bets.'+first),0);
+});
