@@ -404,11 +404,11 @@ svg {
   border-radius:50%;
 }
 
-.road-mark.player,.road-mark.blue {
+.road-mark.banker,.road-mark.blue {
   color:#347cc9;
 }
 
-.road-mark.banker,.road-mark.red {
+.road-mark.player,.road-mark.red {
   color:#d94a4f;
 }
 
